@@ -68,6 +68,7 @@ export interface EncargoItem {
   diaISO: string;
   obs: string;
   estado: EncargoEstado;
+  hechas: string;
 }
 
 export interface NeveraDia {

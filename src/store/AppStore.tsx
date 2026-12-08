@@ -4,12 +4,13 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import { mapActivity } from "../lib/activity";
 import { formatDateES, formatDayLabel, parseTime, todayISO } from "../lib/dates";
-import { formatEncargoNumero, fridgeBadge } from "../lib/orders";
+import { formatEncargoNumero, fridgeBadge, parseEncargoLineas, serializeEncargoLineas } from "../lib/orders";
 import { requireSupabase } from "../lib/supabase";
 import { TEMP_ALERT } from "../data/constants";
 import type {
@@ -69,9 +70,10 @@ interface AppStoreValue {
     telefono: string;
     persona: string;
     diaISO: string;
-    obs: string;
-    estado: EncargoEstado;
-  }) => Promise<void>;
+      obs: string;
+      estado: EncargoEstado;
+      hechas?: string;
+    }) => Promise<void>;
   updateEncargo: (
     id: string,
     patch: {
@@ -83,8 +85,10 @@ interface AppStoreValue {
       diaISO: string;
       obs: string;
       estado: EncargoEstado;
+      hechas?: string;
     },
   ) => Promise<void>;
+  toggleEncargoLinea: (id: string, index: number) => Promise<void>;
   changeOrderStatus: (id: string, estado: EncargoEstado) => Promise<void>;
   deleteEncargo: (id: string) => Promise<void>;
   saveNeveras: (payload: { isoDate: string; temps: number[] }) => Promise<void>;
@@ -128,6 +132,11 @@ function mapInventario(row: Record<string, unknown>): InventarioItem {
   };
 }
 
+function faltaColumnaHechas(error: { message?: string; code?: string } | null) {
+  const msg = error?.message ?? "";
+  return error?.code === "PGRST204" || /hechas/i.test(msg);
+}
+
 function mapEncargo(row: Record<string, unknown>): EncargoItem {
   const diaISO = String(row.dia);
   const numeroInt = Number(row.numero);
@@ -144,6 +153,7 @@ function mapEncargo(row: Record<string, unknown>): EncargoItem {
     diaISO,
     obs: String(row.obs ?? ""),
     estado: row.estado as EncargoEstado,
+    hechas: String(row.hechas ?? ""),
   };
 }
 
@@ -171,6 +181,9 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const pendingHechas = useRef(new Map<string, string>());
+  const encargosSnapshot = useRef<EncargoItem[]>([]);
+  const toggleQueue = useRef(new Map<string, Promise<void>>());
 
   const showToast = useCallback((title: string, desc: string, colorClass = "bg-emerald-600") => {
     setToast({ title, desc, colorClass });
@@ -202,10 +215,19 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     const firstError =
       productos.error || inventario.error || encargos.error || neveras.error || actividad.error;
     if (firstError) throw firstError;
+    const encargosMapped = (encargos.data ?? []).map((row) => mapEncargo(row as Record<string, unknown>));
     setData({
       productos: (productos.data ?? []).map((row) => mapProducto(row as Record<string, unknown>)),
       inventario: (inventario.data ?? []).map((row) => mapInventario(row as Record<string, unknown>)),
-      encargos: (encargos.data ?? []).map((row) => mapEncargo(row as Record<string, unknown>)),
+      encargos: encargosMapped.map((order) => {
+        const pending = pendingHechas.current.get(order.id);
+        if (pending === undefined) return order;
+        if (order.hechas === pending) {
+          pendingHechas.current.delete(order.id);
+          return order;
+        }
+        return { ...order, hechas: pending };
+      }),
       neverasPorDia: (neveras.data ?? []).map((row) => mapNevera(row as Record<string, unknown>)),
       recentActivity: (actividad.data ?? []).map((row) =>
         mapActivity(row as Parameters<typeof mapActivity>[0]),
@@ -248,6 +270,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       void client.removeChannel(channel);
     };
   }, [reload]);
+
+  useEffect(() => {
+    encargosSnapshot.current = data.encargos;
+  }, [data.encargos]);
 
   const navigateTo = useCallback((next: ViewName) => {
     if (next === "basedatos" && !worker.esAdmin) return;
@@ -391,32 +417,37 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       diaISO: string;
       obs: string;
       estado: EncargoEstado;
+      hechas?: string;
     }) => {
       const client = requireSupabase();
       let created: { id: string; numero: number } | null = null;
       let lastError: { message: string; code?: string } | null = null;
+      let incluirHechas = true;
       for (let intento = 0; intento < 3; intento += 1) {
-        const { data: row, error } = await client
-          .from("encargos")
-          .insert({
-            producto: item.producto,
-            cantidad: item.cantidad,
-            cliente: item.cliente,
-            telefono: item.telefono,
-            persona: item.persona,
-            dia: item.diaISO,
-            obs: item.obs,
-            estado: item.estado,
-          })
-          .select("id, numero")
-          .single();
+        const payload: Record<string, string> = {
+          producto: item.producto,
+          cantidad: item.cantidad,
+          cliente: item.cliente,
+          telefono: item.telefono,
+          persona: item.persona,
+          dia: item.diaISO,
+          obs: item.obs,
+          estado: item.estado,
+        };
+        if (incluirHechas) payload.hechas = item.hechas ?? "";
+        const { data: row, error } = await client.from("encargos").insert(payload).select("id, numero").single();
         if (!error && row) {
           created = { id: String(row.id), numero: Number(row.numero) };
           lastError = null;
           break;
         }
         lastError = error;
-        if (error?.code !== "23505") break;
+        if (incluirHechas && faltaColumnaHechas(error)) {
+          incluirHechas = false;
+          continue;
+        }
+        if (error?.code === "23505") continue;
+        break;
       }
       if (!created) throw new Error(lastError?.message ?? "No se pudo guardar el encargo");
       await logActivity(
@@ -442,24 +473,28 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         diaISO: string;
         obs: string;
         estado: EncargoEstado;
+        hechas?: string;
       },
     ) => {
       const client = requireSupabase();
       const current = data.encargos.find((o) => o.id === id);
-      const { error } = await client
-        .from("encargos")
-        .update({
-          producto: patch.producto,
-          cantidad: patch.cantidad,
-          cliente: patch.cliente,
-          telefono: patch.telefono,
-          persona: patch.persona,
-          dia: patch.diaISO,
-          obs: patch.obs,
-          estado: patch.estado,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", id);
+      const payload: Record<string, string> = {
+        producto: patch.producto,
+        cantidad: patch.cantidad,
+        hechas: patch.hechas ?? current?.hechas ?? "",
+        cliente: patch.cliente,
+        telefono: patch.telefono,
+        persona: patch.persona,
+        dia: patch.diaISO,
+        obs: patch.obs,
+        estado: patch.estado,
+        updated_at: new Date().toISOString(),
+      };
+      let { error } = await client.from("encargos").update(payload).eq("id", id);
+      if (error && faltaColumnaHechas(error)) {
+        delete payload.hechas;
+        ({ error } = await client.from("encargos").update(payload).eq("id", id));
+      }
       if (error) throw new Error(error.message);
       await logActivity(
         "modificar_encargo",
@@ -470,6 +505,44 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       await reload();
     },
     [data.encargos, logActivity, reload, worker.nombre],
+  );
+
+  const toggleEncargoLinea = useCallback(
+    async (id: string, index: number) => {
+      const prevJob = toggleQueue.current.get(id) ?? Promise.resolve();
+      const job = prevJob.catch(() => undefined).then(async () => {
+        const current = encargosSnapshot.current.find((o) => o.id === id);
+        if (!current) return;
+        const lineas = parseEncargoLineas(current.producto, current.cantidad, current.hechas);
+        const linea = lineas[index];
+        if (!linea) return;
+        lineas[index] = { ...linea, hecha: !linea.hecha };
+        const hechas = serializeEncargoLineas(lineas).hechas;
+        pendingHechas.current.set(id, hechas);
+        encargosSnapshot.current = encargosSnapshot.current.map((o) => (o.id === id ? { ...o, hechas } : o));
+        setData((prev) => ({
+          ...prev,
+          encargos: prev.encargos.map((o) => (o.id === id ? { ...o, hechas } : o)),
+        }));
+        const client = requireSupabase();
+        const { error } = await client
+          .from("encargos")
+          .update({ hechas, updated_at: new Date().toISOString() })
+          .eq("id", id);
+        if (error) {
+          pendingHechas.current.delete(id);
+          await reload();
+          throw new Error(
+            faltaColumnaHechas(error)
+              ? "Falta la columna de marcas en Supabase. Ejecuta supabase/fix-encargos-hechas.sql."
+              : error.message,
+          );
+        }
+      });
+      toggleQueue.current.set(id, job);
+      return job;
+    },
+    [reload],
   );
 
   const changeOrderStatus = useCallback(
@@ -627,6 +700,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
             persona: o.persona,
             dia: o.diaISO,
             obs: o.obs,
+            hechas: o.hechas ?? "",
             estado: o.estado,
           })),
         );
@@ -716,6 +790,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       deleteProducto,
       saveEncargo,
       updateEncargo,
+      toggleEncargoLinea,
       changeOrderStatus,
       deleteEncargo,
       saveNeveras,
@@ -745,6 +820,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       deleteProducto,
       saveEncargo,
       updateEncargo,
+      toggleEncargoLinea,
       changeOrderStatus,
       deleteEncargo,
       saveNeveras,

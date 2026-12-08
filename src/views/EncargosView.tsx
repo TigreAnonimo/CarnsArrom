@@ -72,18 +72,52 @@ function FiltroFechaEncargos({
   );
 }
 
-function EncargoLineasLista({ producto, cantidad }: { producto: string; cantidad: string }) {
-  const items = parseEncargoLineas(producto, cantidad).filter((l) => l.producto || l.cantidad);
-  if (!items.length) return null;
+function EncargoChecklist({
+  order,
+  onToggle,
+}: {
+  order: EncargoItem;
+  onToggle?: (index: number) => void;
+}) {
+  const { t } = useLang();
+  const filas = parseEncargoLineas(order.producto, order.cantidad, order.hechas)
+    .map((linea, index) => ({ linea, index }))
+    .filter(({ linea }) => linea.producto || linea.cantidad);
+  if (!filas.length) return null;
+  const hechas = filas.filter(({ linea }) => linea.hecha).length;
+  const quedan = filas.length - hechas;
   return (
-    <ul className="mt-2 space-y-1.5">
-      {items.map((l, i) => (
-        <li key={`${l.producto}-${i}`} className="text-base font-extrabold leading-snug">
-          {l.producto}
-          {etiquetaCantidad(l) ? <span className="ml-2 font-bold text-slate-600">· {etiquetaCantidad(l)}</span> : null}
-        </li>
-      ))}
-    </ul>
+    <div className="mt-2">
+      <p className={`mb-1.5 text-xs font-extrabold ${quedan === 0 ? "text-emerald-700" : "text-slate-500"}`}>
+        {quedan === 0 ? t("enc.allDone") : t("enc.progress", { done: hechas, total: filas.length, left: quedan })}
+      </p>
+      <ul className="overflow-hidden rounded-xl border border-slate-200">
+        {filas.map(({ linea, index }, i) => (
+          <li key={`${linea.producto}-${index}`}>
+            <button
+              type="button"
+              aria-pressed={linea.hecha}
+              onClick={() => onToggle?.(index)}
+              className={`flex w-full items-center gap-3 px-3 py-2.5 text-left ${i > 0 ? "border-t border-slate-100" : ""} ${linea.hecha ? "bg-emerald-50" : "bg-white"} ${onToggle ? "" : "cursor-default"}`}
+            >
+              <span
+                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 text-sm font-extrabold ${linea.hecha ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-300 text-transparent"}`}
+              >
+                ✓
+              </span>
+              <span className={`min-w-0 flex-1 text-base font-extrabold leading-snug ${linea.hecha ? "text-slate-400 line-through" : ""}`}>
+                {linea.producto}
+              </span>
+              {etiquetaCantidad(linea) ? (
+                <span className={`shrink-0 text-sm font-bold ${linea.hecha ? "text-slate-400" : "text-slate-600"}`}>
+                  {etiquetaCantidad(linea)}
+                </span>
+              ) : null}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -154,7 +188,7 @@ function LineasEncargoEditor({
       ))}
       <button
         type="button"
-        onClick={() => onChange([...lineas, { producto: "", cantidad: "", unidad: "ud" }])}
+        onClick={() => onChange([...lineas, { producto: "", cantidad: "", unidad: "ud", hecha: false }])}
         className="w-full rounded-xl border-2 border-dashed border-brand/40 py-2 text-sm font-extrabold text-brand"
       >
         {t("enc.addLine")}
@@ -171,6 +205,7 @@ export function EncargosView() {
     updateEncargo,
     changeOrderStatus,
     deleteEncargo,
+    toggleEncargoLinea,
     showToast,
     openConfirm,
   } = useAppStore();
@@ -181,7 +216,7 @@ export function EncargosView() {
   const [filtroEstado, setFiltroEstado] = useState<"Todos" | "Pendiente" | "Preparado">("Todos");
   const [filtroFecha, setFiltroFecha] = useState("");
   const [dia, setDia] = useState(addDaysISO(todayISO(), 1));
-  const [lineas, setLineas] = useState<EncargoLinea[]>([{ producto: "", cantidad: "", unidad: "ud" }]);
+  const [lineas, setLineas] = useState<EncargoLinea[]>([{ producto: "", cantidad: "", unidad: "ud", hecha: false }]);
   const [cliente, setCliente] = useState("");
   const [telefono, setTelefono] = useState("");
   const [persona, setPersona] = useState(worker.nombre);
@@ -251,7 +286,7 @@ export function EncargosView() {
         obs: obs.trim(),
         estado,
       });
-      setLineas([{ producto: "", cantidad: "", unidad: "ud" }]);
+      setLineas([{ producto: "", cantidad: "", unidad: "ud", hecha: false }]);
       setCliente("");
       setTelefono("");
       setPersona(worker.nombre);
@@ -273,6 +308,12 @@ export function EncargosView() {
     } catch (err) {
       showToast(t("enc.failStatus"), err instanceof Error ? err.message : "Error", "bg-red-600");
     }
+  }
+
+  function marcarLinea(order: EncargoItem, index: number) {
+    void toggleEncargoLinea(order.id, index).catch((err: unknown) => {
+      showToast(t("enc.failMark"), err instanceof Error ? err.message : "Error", "bg-red-600");
+    });
   }
 
   function confirmDelete(order: EncargoItem) {
@@ -343,7 +384,7 @@ export function EncargosView() {
                     <span className="rounded-lg bg-brand-light px-2 py-0.5 text-sm font-extrabold text-brand">{order.numero}</span>
                     <span className="text-sm font-bold">📅 {order.dia}{order.diaISO === todayISO() ? ` · ${t("enc.today")}` : ""}</span>
                   </div>
-                  <EncargoLineasLista producto={order.producto} cantidad={order.cantidad} />
+                  {edit?.id === order.id ? null : <EncargoChecklist order={order} onToggle={(index) => marcarLinea(order, index)} />}
                   {order.cliente ? <p className="text-sm font-bold text-slate-700">{t("enc.client")}: {order.cliente}</p> : null}
                   {order.telefono ? (
                     <p className="text-sm font-bold text-slate-700">
@@ -409,7 +450,7 @@ export function EncargosView() {
                     <span className="rounded-lg bg-emerald-50 px-2 py-0.5 text-sm font-extrabold text-emerald-800">{order.numero}</span>
                     <span className="text-sm font-bold">📅 {order.dia}</span>
                   </div>
-                  <EncargoLineasLista producto={order.producto} cantidad={order.cantidad} />
+                  <EncargoChecklist order={order} />
                   {order.cliente ? <p className="text-sm font-bold text-slate-700">{t("enc.client")}: {order.cliente}</p> : null}
                   {order.telefono ? (
                     <p className="text-sm font-bold text-slate-700">
@@ -507,7 +548,9 @@ function EditForm({
     estado: EncargoEstado;
   }) => void;
 }) {
-  const [lineas, setLineas] = useState<EncargoLinea[]>(() => parseEncargoLineas(order.producto, order.cantidad));
+  const [lineas, setLineas] = useState<EncargoLinea[]>(() =>
+    parseEncargoLineas(order.producto, order.cantidad, order.hechas),
+  );
   const [cliente, setCliente] = useState(order.cliente);
   const [telefono, setTelefono] = useState(order.telefono);
   const [persona, setPersona] = useState(order.persona);

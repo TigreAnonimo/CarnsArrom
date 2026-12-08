@@ -6,6 +6,7 @@ export interface EncargoLinea {
   producto: string;
   cantidad: string;
   unidad: EncargoUnidad;
+  hecha: boolean;
 }
 
 function normalizarTexto(texto: string) {
@@ -22,25 +23,32 @@ export function parseUnidadCantidad(raw: string): { cantidad: string; unidad: En
   return { cantidad, unidad };
 }
 
-export function parseEncargoLineas(producto: string, cantidad: string): EncargoLinea[] {
+export function parseEncargoLineas(producto: string, cantidad: string, hechas = ""): EncargoLinea[] {
   const productos = producto.split("\n").map((s) => s.trim());
   const cantidades = cantidad.split("\n").map((s) => s.trim());
+  const marcas = hechas.split("\n");
   const n = Math.max(productos.length, cantidades.length, 1);
   const lineas: EncargoLinea[] = [];
   for (let i = 0; i < n; i += 1) {
     const p = productos[i] ?? "";
     const parsed = parseUnidadCantidad(cantidades[i] ?? "");
     if (!p && !parsed.cantidad) continue;
-    lineas.push({ producto: p, cantidad: parsed.cantidad, unidad: parsed.unidad });
+    lineas.push({
+      producto: p,
+      cantidad: parsed.cantidad,
+      unidad: parsed.unidad,
+      hecha: marcas[lineas.length]?.trim() === "1",
+    });
   }
-  return lineas.length ? lineas : [{ producto: "", cantidad: "", unidad: "ud" }];
+  return lineas.length ? lineas : [{ producto: "", cantidad: "", unidad: "ud", hecha: false }];
 }
 
-export function serializeEncargoLineas(lineas: EncargoLinea[]): { producto: string; cantidad: string } {
+export function serializeEncargoLineas(lineas: EncargoLinea[]): { producto: string; cantidad: string; hechas: string } {
   const clean = lineas.filter((l) => l.producto.trim() || l.cantidad.trim());
   return {
     producto: clean.map((l) => l.producto.trim()).join("\n"),
     cantidad: clean.map((l) => `${l.cantidad.trim()} ${l.unidad === "kg" ? "kg" : "ud"}`.trim()).join("\n"),
+    hechas: clean.map((l) => (l.hecha ? "1" : "0")).join("\n"),
   };
 }
 

@@ -47,6 +47,7 @@ create table if not exists public.encargos (
   persona text not null,
   dia date not null,
   obs text not null default '',
+  hechas text not null default '',
   estado text not null check (estado in ('Pendiente', 'Preparado', 'Entregado')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
