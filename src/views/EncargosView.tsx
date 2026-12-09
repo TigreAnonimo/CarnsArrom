@@ -1,4 +1,4 @@
-import { type FormEvent, useMemo, useState } from "react";
+import { type FormEvent, useMemo, useRef, useState } from "react";
 import { WorkerPicker } from "../components/WorkerPicker";
 import { addDaysISO, formatDateES, todayISO } from "../lib/dates";
 import {
@@ -223,6 +223,9 @@ export function EncargosView() {
   const [obs, setObs] = useState("");
   const [estado, setEstado] = useState<Extract<EncargoEstado, "Pendiente" | "Preparado">>("Pendiente");
   const [edit, setEdit] = useState<EncargoItem | null>(null);
+  const [guardando, setGuardando] = useState(false);
+  const guardandoRef = useRef(false);
+  const ultimoGuardado = useRef<{ key: string; at: number } | null>(null);
   const siguienteNumero = siguienteNumeroEncargo(data.encargos, dia);
 
   const normalizar = (texto: string) =>
@@ -264,8 +267,9 @@ export function EncargosView() {
     return t("enc.totalUd", { ud: tot.udTxt, name: tot.nombre });
   }, [tab, activos, entregados, busqueda, t]);
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
+  async function handleSubmit(e?: FormEvent) {
+    e?.preventDefault();
+    if (guardandoRef.current) return;
     const packed = serializeEncargoLineas(lineas);
     const faltaContacto = faltaClienteOTelefono(cliente, telefono, t);
     if (faltaContacto) {
@@ -276,6 +280,16 @@ export function EncargosView() {
       showToast(t("enc.missingProduct"), t("enc.needProduct"), "bg-red-600");
       return;
     }
+    const clave = [cliente.trim(), telefono.trim(), packed.producto, packed.cantidad, dia, estado].join("|");
+    const ahora = Date.now();
+    if (ultimoGuardado.current && ultimoGuardado.current.key === clave && ahora - ultimoGuardado.current.at < 8000) {
+      showToast(t("enc.saved"), t("enc.alreadySaved"));
+      setTab("activos");
+      return;
+    }
+    guardandoRef.current = true;
+    ultimoGuardado.current = { key: clave, at: ahora };
+    setGuardando(true);
     try {
       await saveEncargo({
         ...packed,
@@ -294,7 +308,11 @@ export function EncargosView() {
       showToast(t("enc.saved"), t("enc.savedBy", { name: worker.nombre }));
       setTab("activos");
     } catch (err) {
+      ultimoGuardado.current = null;
       showToast(t("enc.failSave"), err instanceof Error ? err.message : "Error", "bg-red-600");
+    } finally {
+      guardandoRef.current = false;
+      setGuardando(false);
     }
   }
 
@@ -483,7 +501,12 @@ export function EncargosView() {
       ) : null}
 
       {tab === "nuevo" ? (
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4 rounded-2xl border bg-white p-5">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+          }}
+          className="space-y-4 rounded-2xl border bg-white p-5"
+        >
           <div className="rounded-2xl border-2 border-brand-border bg-brand-light px-4 py-3">
             <p className="text-xs font-bold uppercase tracking-wider text-brand">{t("enc.numDay")}</p>
             <p className="text-3xl font-extrabold text-brand">{formatEncargoNumero(siguienteNumero)}</p>
@@ -507,7 +530,16 @@ export function EncargosView() {
             />
           </div>
           <LineasEncargoEditor lineas={lineas} onChange={setLineas} />
-          <input type="date" required value={dia} onChange={(e) => setDia(e.target.value)} className="w-full rounded-xl border-2 px-4 py-3" />
+          <input
+            type="date"
+            required
+            value={dia}
+            onChange={(e) => setDia(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.preventDefault();
+            }}
+            className="w-full rounded-xl border-2 px-4 py-3"
+          />
           <div>
             <label className="mb-1.5 block text-base font-bold">{t("enc.who")}</label>
             <WorkerPicker inputId="enc-persona" value={persona} onChange={setPersona} />
@@ -521,8 +553,13 @@ export function EncargosView() {
               {t("estado.Preparado")}
             </button>
           </div>
-          <button type="submit" className="w-full rounded-2xl bg-brand py-4 text-xl font-extrabold text-white">
-            {t("enc.save")}
+          <button
+            type="button"
+            disabled={guardando}
+            onClick={() => void handleSubmit()}
+            className="w-full rounded-2xl bg-brand py-4 text-xl font-extrabold text-white disabled:opacity-60"
+          >
+            {guardando ? t("common.saving") : t("enc.save")}
           </button>
         </form>
       ) : null}
