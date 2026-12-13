@@ -6,6 +6,7 @@ export const WORKERS = [
   "Mónica",
   "Chema",
   "Sonia",
+  "Jan",
 ] as const;
 
 export const PRODUCT_CHIPS = [

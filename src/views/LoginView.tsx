@@ -1,6 +1,21 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { LanguageToggle, useLang } from "../i18n/LangStore";
 import { useAuth } from "../store/AuthStore";
+import type { SessionWorker } from "../types";
+
+function sinAcento(nombre: string) {
+  return nombre.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+function ordenLogin(workers: SessionWorker[]) {
+  const lista = [...workers].sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+  const jesus = lista.findIndex((w) => sinAcento(w.nombre) === "jesus");
+  if (jesus > 1) {
+    const [persona] = lista.splice(jesus, 1);
+    lista.splice(1, 0, persona);
+  }
+  return lista;
+}
 
 export function LoginView() {
   const { workers, login, loginError, loading } = useAuth();
@@ -8,6 +23,7 @@ export function LoginView() {
   const [nombre, setNombre] = useState("");
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
+  const lista = useMemo(() => ordenLogin(workers), [workers]);
 
   async function submit() {
     if (!nombre || pin.length < 4) return;
@@ -33,7 +49,7 @@ export function LoginView() {
         </div>
         <p className="text-sm text-slate-600">{t("login.hint")}</p>
         <div className="grid grid-cols-2 gap-2">
-          {workers.map((w) => (
+          {lista.map((w) => (
             <button
               key={w.id}
               type="button"

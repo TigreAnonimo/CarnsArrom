@@ -228,7 +228,8 @@ values
   ('Joel', crypt('2026', gen_salt('bf')), false),
   ('Mónica', crypt('2026', gen_salt('bf')), false),
   ('Chema', crypt('2026', gen_salt('bf')), false),
-  ('Sonia', crypt('2026', gen_salt('bf')), false)
+  ('Sonia', crypt('2026', gen_salt('bf')), false),
+  ('Jan', crypt('2026', gen_salt('bf')), false)
 on conflict (nombre) do nothing;
 
 do $$
