@@ -91,6 +91,8 @@ interface AppStoreValue {
   toggleEncargoLinea: (id: string, index: number) => Promise<void>;
   changeOrderStatus: (id: string, estado: EncargoEstado) => Promise<void>;
   deleteEncargo: (id: string) => Promise<void>;
+  restoreEncargo: (id: string) => Promise<void>;
+  purgeEncargo: (id: string) => Promise<void>;
   saveNeveras: (payload: { isoDate: string; temps: number[] }) => Promise<void>;
   updateNeveras: (id: string, payload: { temps: number[]; isoDate: string }) => Promise<void>;
   deleteNeveras: (id: string) => Promise<void>;
@@ -155,6 +157,7 @@ function mapEncargo(row: Record<string, unknown>): EncargoItem {
     obs: String(row.obs ?? ""),
     estado: row.estado as EncargoEstado,
     hechas: String(row.hechas ?? ""),
+    eliminadoAt: row.eliminado_at ? String(row.eliminado_at) : null,
   };
 }
 
@@ -571,9 +574,60 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     async (id: string) => {
       const client = requireSupabase();
       const current = data.encargos.find((o) => o.id === id);
+      const { error } = await client
+        .from("encargos")
+        .update({ eliminado_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+        .eq("id", id);
+      if (error) {
+        throw new Error(
+          faltaColumnaHechas(error) || /eliminado_at/i.test(error.message)
+            ? "Falta la papelera en Supabase. Ejecuta supabase/fix-papelera-encargos.sql."
+            : error.message,
+        );
+      }
+      await logActivity(
+        "eliminar_encargo",
+        `${worker.nombre} movió a la papelera el encargo ${current?.numero ?? id}`,
+        "encargo",
+        id,
+      );
+      await reload();
+    },
+    [data.encargos, logActivity, reload, worker.nombre],
+  );
+
+  const restoreEncargo = useCallback(
+    async (id: string) => {
+      const client = requireSupabase();
+      const current = data.encargos.find((o) => o.id === id);
+      const { error } = await client
+        .from("encargos")
+        .update({ eliminado_at: null, updated_at: new Date().toISOString() })
+        .eq("id", id);
+      if (error) throw new Error(error.message);
+      await logActivity(
+        "restaurar_encargo",
+        `${worker.nombre} recuperó el encargo ${current?.numero ?? id}`,
+        "encargo",
+        id,
+      );
+      await reload();
+    },
+    [data.encargos, logActivity, reload, worker.nombre],
+  );
+
+  const purgeEncargo = useCallback(
+    async (id: string) => {
+      const client = requireSupabase();
+      const current = data.encargos.find((o) => o.id === id);
       const { error } = await client.from("encargos").delete().eq("id", id);
       if (error) throw error;
-      await logActivity("eliminar_encargo", `${worker.nombre} eliminó el encargo ${current?.numero ?? id}`, "encargo", id);
+      await logActivity(
+        "eliminar_encargo",
+        `${worker.nombre} borró de la papelera el encargo ${current?.numero ?? id}`,
+        "encargo",
+        id,
+      );
       await reload();
     },
     [data.encargos, logActivity, reload, worker.nombre],
@@ -702,6 +756,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
             dia: o.diaISO,
             obs: o.obs,
             hechas: o.hechas ?? "",
+            eliminado_at: o.eliminadoAt ?? null,
             estado: o.estado,
           })),
         );
@@ -810,6 +865,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       toggleEncargoLinea,
       changeOrderStatus,
       deleteEncargo,
+      restoreEncargo,
+      purgeEncargo,
       saveNeveras,
       updateNeveras,
       deleteNeveras,
@@ -841,6 +898,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       toggleEncargoLinea,
       changeOrderStatus,
       deleteEncargo,
+      restoreEncargo,
+      purgeEncargo,
       saveNeveras,
       updateNeveras,
       deleteNeveras,

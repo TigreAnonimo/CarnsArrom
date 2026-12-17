@@ -69,6 +69,7 @@ export interface EncargoItem {
   obs: string;
   estado: EncargoEstado;
   hechas: string;
+  eliminadoAt: string | null;
 }
 
 export interface NeveraDia {

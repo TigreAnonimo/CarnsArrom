@@ -205,12 +205,14 @@ export function EncargosView() {
     updateEncargo,
     changeOrderStatus,
     deleteEncargo,
+    restoreEncargo,
+    purgeEncargo,
     toggleEncargoLinea,
     showToast,
     openConfirm,
   } = useAppStore();
   const { t } = useLang();
-  const [tab, setTab] = useState<"activos" | "entregados" | "nuevo">("activos");
+  const [tab, setTab] = useState<"activos" | "entregados" | "papelera" | "nuevo">("activos");
   const [busqueda, setBusqueda] = useState("");
   const [busquedaTel, setBusquedaTel] = useState("");
   const [filtroEstado, setFiltroEstado] = useState<"Todos" | "Pendiente" | "Preparado">("Todos");
@@ -245,27 +247,38 @@ export function EncargosView() {
     });
   };
 
+  const vivos = data.encargos.filter((o) => !o.eliminadoAt);
   const activos = useMemo(
-    () => sortEncargos(filtrar(data.encargos.filter((o) => o.estado !== "Entregado"), true)),
-    [data.encargos, busqueda, busquedaTel, filtroEstado, filtroFecha],
+    () => sortEncargos(filtrar(vivos.filter((o) => o.estado !== "Entregado"), true)),
+    [vivos, busqueda, busquedaTel, filtroEstado, filtroFecha],
   );
   const entregados = useMemo(
     () =>
       filtrar(
-        data.encargos.filter((o) => o.estado === "Entregado"),
+        vivos.filter((o) => o.estado === "Entregado"),
         false,
       ).sort((a, b) => b.numeroInt - a.numeroInt),
+    [vivos, busqueda, busquedaTel, filtroFecha],
+  );
+  const papelera = useMemo(
+    () =>
+      filtrar(
+        data.encargos.filter((o) => o.eliminadoAt),
+        false,
+      ).sort((a, b) => (b.eliminadoAt ?? "").localeCompare(a.eliminadoAt ?? "")),
     [data.encargos, busqueda, busquedaTel, filtroFecha],
   );
-  const nActivos = data.encargos.filter((o) => o.estado !== "Entregado").length;
-  const nEntregados = data.encargos.filter((o) => o.estado === "Entregado").length;
+  const nActivos = vivos.filter((o) => o.estado !== "Entregado").length;
+  const nEntregados = vivos.filter((o) => o.estado === "Entregado").length;
+  const nPapelera = data.encargos.filter((o) => o.eliminadoAt).length;
   const totalBusqueda = useMemo(() => {
-    const tot = totalesBusquedaProducto(tab === "entregados" ? entregados : activos, busqueda);
+    const lista = tab === "entregados" ? entregados : tab === "papelera" ? papelera : activos;
+    const tot = totalesBusquedaProducto(lista, busqueda);
     if (!tot) return null;
     if (tot.ud > 0 && tot.kg > 0) return t("enc.totalBoth", { ud: tot.udTxt, kg: tot.kgTxt, name: tot.nombre });
     if (tot.kg > 0) return t("enc.totalKg", { kg: tot.kgTxt, name: tot.nombre });
     return t("enc.totalUd", { ud: tot.udTxt, name: tot.nombre });
-  }, [tab, activos, entregados, busqueda, t]);
+  }, [tab, activos, entregados, papelera, busqueda, t]);
 
   async function handleSubmit(e?: FormEvent) {
     e?.preventDefault();
@@ -334,13 +347,41 @@ export function EncargosView() {
     });
   }
 
+  async function recuperar(order: EncargoItem) {
+    try {
+      await restoreEncargo(order.id);
+      setTab(order.estado === "Entregado" ? "entregados" : "activos");
+      showToast(t("enc.restored"), t("enc.restoredDesc", { num: order.numero }));
+    } catch (err) {
+      showToast(t("enc.failTrash"), err instanceof Error ? err.message : "Error", "bg-red-600");
+    }
+  }
+
   function confirmDelete(order: EncargoItem) {
     openConfirm({
       title: t("enc.delTitle"),
       text: t("enc.delText", { num: order.numero, product: order.producto }),
       yesLabel: t("enc.delYes"),
       onConfirm: () => {
-        void deleteEncargo(order.id).then(() => showToast(t("enc.deleted"), order.numero, "bg-red-600"));
+        void deleteEncargo(order.id)
+          .then(() => {
+            setTab("papelera");
+            showToast(t("enc.deleted"), order.numero);
+          })
+          .catch((err: Error) => showToast(t("enc.failTrash"), err.message, "bg-red-600"));
+      },
+    });
+  }
+
+  function confirmPurge(order: EncargoItem) {
+    openConfirm({
+      title: t("enc.purgeTitle"),
+      text: t("enc.purgeText", { num: order.numero }),
+      yesLabel: t("enc.purgeYes"),
+      onConfirm: () => {
+        void purgeEncargo(order.id)
+          .then(() => showToast(t("enc.purged"), order.numero, "bg-red-600"))
+          .catch((err: Error) => showToast(t("enc.failTrash"), err.message, "bg-red-600"));
       },
     });
   }
@@ -355,12 +396,15 @@ export function EncargosView() {
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-slate-200/80 p-1.5">
+      <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-200/80 p-1.5 sm:grid-cols-4">
         <button type="button" onClick={() => setTab("activos")} className={`rounded-xl py-3 text-xs font-extrabold sm:text-sm ${tab === "activos" ? "bg-white shadow-sm" : "text-slate-600"}`}>
           {t("enc.active", { n: nActivos })}
         </button>
         <button type="button" onClick={() => setTab("entregados")} className={`rounded-xl py-3 text-xs font-extrabold sm:text-sm ${tab === "entregados" ? "bg-white text-emerald-800 shadow-sm" : "text-slate-600"}`}>
           {t("enc.delivered", { n: nEntregados })}
+        </button>
+        <button type="button" onClick={() => setTab("papelera")} className={`rounded-xl py-3 text-xs font-extrabold sm:text-sm ${tab === "papelera" ? "bg-white text-slate-800 shadow-sm" : "text-slate-600"}`}>
+          {t("enc.trash", { n: nPapelera })}
         </button>
         <button type="button" onClick={() => setTab("nuevo")} className={`rounded-xl py-3 text-xs font-extrabold sm:text-sm ${tab === "nuevo" ? "bg-brand text-white shadow-sm" : "text-brand"}`}>
           {t("enc.new")}
@@ -498,6 +542,45 @@ export function EncargosView() {
         <p className="rounded-2xl border border-dashed bg-white p-6 text-center text-sm text-slate-500">
           {nEntregados === 0 ? t("enc.noDelivered") : t("enc.noDeliveredFilter")}
         </p>
+      ) : null}
+
+      {tab === "papelera"
+        ? papelera.map((order) => (
+            <article key={order.id} className="space-y-2 rounded-2xl border-2 border-slate-300 bg-white p-4">
+              <div className="flex justify-between gap-2">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-sm font-extrabold text-slate-700">{order.numero}</span>
+                    <span className="text-sm font-bold">📅 {order.dia}</span>
+                  </div>
+                  <EncargoChecklist order={order} />
+                  {order.cliente ? <p className="text-sm font-bold text-slate-700">{t("enc.client")}: {order.cliente}</p> : null}
+                  {order.telefono ? (
+                    <p className="text-sm font-bold text-slate-700">
+                      {t("enc.tel")}:{" "}
+                      <a href={`tel:${soloDigitos(order.telefono)}`} className="underline">
+                        {order.telefono}
+                      </a>
+                    </p>
+                  ) : null}
+                </div>
+                <span className={`h-fit rounded-xl border px-3 py-1 text-xs font-extrabold ${getOrderBadgeStyle(order.estado)}`}>{t(`estado.${order.estado}`)}</span>
+              </div>
+              <p className="text-xs text-slate-500">{t("enc.by", { name: order.persona })}</p>
+              <div className="mt-2 flex gap-2">
+                <button type="button" onClick={() => void recuperar(order)} className="rounded-xl bg-brand px-3 py-2 text-xs font-extrabold text-white">
+                  {t("enc.restore")}
+                </button>
+                <button type="button" onClick={() => confirmPurge(order)} className="rounded-xl bg-red-50 px-3 py-2 text-xs font-extrabold text-red-700">
+                  {t("common.delete")}
+                </button>
+              </div>
+            </article>
+          ))
+        : null}
+
+      {tab === "papelera" && papelera.length === 0 ? (
+        <p className="rounded-2xl border border-dashed bg-white p-6 text-center text-sm text-slate-500">{t("enc.noTrash")}</p>
       ) : null}
 
       {tab === "nuevo" ? (

@@ -52,7 +52,7 @@ export function BaseDatosView() {
     return textOk && workerOk && fechaOk && monthOk;
   });
 
-  const encargos = data.encargos.filter((o) => {
+  const encargos = data.encargos.filter((o) => !o.eliminadoAt).filter((o) => {
     const q = search.toLowerCase();
     const textOk = !q || `${o.numero} ${o.producto} ${o.cliente} ${o.telefono} ${o.persona}`.toLowerCase().includes(q);
     const statusOk = encFilter === "Todos" || o.estado === encFilter;

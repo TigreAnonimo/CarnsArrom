@@ -11,6 +11,7 @@ const ICONS: Record<string, { icon: string; badge: string; badgeColor: string }>
   modificar_encargo: { icon: "📝", badge: "Editado", badgeColor: "bg-sky-50 text-sky-800 border-sky-200" },
   estado_encargo: { icon: "✅", badge: "Estado", badgeColor: "bg-emerald-50 text-emerald-700 border-emerald-200" },
   eliminar_encargo: { icon: "🗑️", badge: "Eliminado", badgeColor: "bg-red-50 text-red-700 border-red-200" },
+  restaurar_encargo: { icon: "📝", badge: "Recuperado", badgeColor: "bg-emerald-50 text-emerald-700 border-emerald-200" },
   revisar_neveras: { icon: "❄️", badge: "Neveras", badgeColor: "bg-sky-50 text-sky-800 border-sky-200" },
   modificar_neveras: { icon: "❄️", badge: "Editado", badgeColor: "bg-sky-50 text-sky-800 border-sky-200" },
   eliminar_neveras: { icon: "🗑️", badge: "Eliminado", badgeColor: "bg-red-50 text-red-700 border-red-200" },

@@ -8,7 +8,7 @@ export function HomeView() {
   const { data, navigateTo, loading, syncError, worker } = useAppStore();
   const { t, lang } = useLang();
   const stockCount = data.productos.filter((i) => i.estado === "En almacén").length;
-  const activeOrders = data.encargos.filter((o) => o.estado !== "Entregado").length;
+  const activeOrders = data.encargos.filter((o) => !o.eliminadoAt && o.estado !== "Entregado").length;
   const todayFridge = data.neverasPorDia.find((d) => d.fechaISO === todayISO());
   const fridge = todayFridge ? fridgeBadge(todayFridge.temps, TEMP_ALERT) : null;
   const fridgeLabel = fridge
