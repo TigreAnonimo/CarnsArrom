@@ -99,6 +99,7 @@ interface AppStoreValue {
   createWorker: (nombre: string, pin: string, esAdmin: boolean) => Promise<void>;
   setWorkerPin: (id: string, pin: string) => Promise<void>;
   setWorkerAdmin: (id: string, esAdmin: boolean) => Promise<void>;
+  deactivateWorker: (id: string) => Promise<void>;
 }
 
 const AppStoreContext = createContext<AppStoreValue | null>(null);
@@ -173,7 +174,7 @@ function mapNevera(row: Record<string, unknown>): NeveraDia {
 }
 
 export function AppStoreProvider({ children }: { children: ReactNode }) {
-  const { session, refreshWorkers, patchSession, workers } = useAuth();
+  const { session, refreshWorkers, patchSession, workers, logout } = useAuth();
   const worker = session!;
   const [data, setData] = useState<AppData>(emptyData);
   const [view, setView] = useState<ViewName>("home");
@@ -769,6 +770,22 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     [patchSession, refreshWorkers, worker.id, workers],
   );
 
+  const deactivateWorker = useCallback(
+    async (id: string) => {
+      const target = workers.find((w) => w.id === id);
+      if (!target) return;
+      if (target.esAdmin && workers.filter((w) => w.esAdmin).length <= 1) {
+        throw new Error("Tiene que quedar al menos un administrador.");
+      }
+      const client = requireSupabase();
+      const { error } = await client.from("trabajadores").update({ activo: false }).eq("id", id);
+      if (error) throw error;
+      await refreshWorkers();
+      if (id === worker.id) logout();
+    },
+    [logout, refreshWorkers, worker.id, workers],
+  );
+
   const value = useMemo<AppStoreValue>(
     () => ({
       data,
@@ -801,6 +818,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       createWorker,
       setWorkerPin,
       setWorkerAdmin,
+      deactivateWorker,
     }),
     [
       data,
@@ -831,6 +849,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       createWorker,
       setWorkerPin,
       setWorkerAdmin,
+      deactivateWorker,
     ],
   );
 

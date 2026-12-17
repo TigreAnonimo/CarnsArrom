@@ -17,7 +17,7 @@ import { useAuth } from "../store/AuthStore";
 import type { BackupPayload, DbEncFilter, DbTab } from "../types";
 
 export function BaseDatosView() {
-  const { data, worker, exportBackup, restoreBackup, createWorker, setWorkerPin, setWorkerAdmin, showToast } =
+  const { data, worker, exportBackup, restoreBackup, createWorker, setWorkerPin, setWorkerAdmin, deactivateWorker, showToast, openConfirm } =
     useAppStore();
   const { t } = useLang();
   const { workers } = useAuth();
@@ -279,12 +279,14 @@ export function BaseDatosView() {
             className="space-y-2 rounded-2xl border bg-white p-4"
             onSubmit={(e) => {
               e.preventDefault();
-              void createWorker(newName, newPin, newAdmin).then(() => {
-                setNewName("");
-                setNewPin("");
-                setNewAdmin(false);
-                showToast("Trabajador creado", newName);
-              });
+              void createWorker(newName, newPin, newAdmin)
+                .then(() => {
+                  setNewName("");
+                  setNewPin("");
+                  setNewAdmin(false);
+                  showToast("Trabajador creado", newName);
+                })
+                .catch((err: Error) => showToast("No se pudo añadir", err.message, "bg-red-600"));
             }}
           >
             <p className="font-extrabold">Nuevo trabajador</p>
@@ -330,6 +332,24 @@ export function BaseDatosView() {
                   className="rounded-xl bg-slate-900 px-3 py-2 text-xs font-extrabold text-white"
                 >
                   Cambiar PIN
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    openConfirm({
+                      title: "¿Quitar del inicio?",
+                      text: `${w.nombre} ya no podrá entrar. Los pedidos que apuntó se quedan.`,
+                      yesLabel: "Sí, quitar",
+                      onConfirm: () => {
+                        void deactivateWorker(w.id)
+                          .then(() => showToast("Quitado del inicio", w.nombre))
+                          .catch((err: Error) => showToast("No se pudo quitar", err.message, "bg-red-600"));
+                      },
+                    })
+                  }
+                  className="rounded-xl bg-red-50 px-3 py-2 text-xs font-extrabold text-red-700"
+                >
+                  Quitar del inicio
                 </button>
               </div>
             </div>

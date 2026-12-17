@@ -69,6 +69,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .finally(() => setLoading(false));
   }, [refreshWorkers]);
 
+  useEffect(() => {
+    const actualizar = () => {
+      void refreshWorkers().catch(() => undefined);
+    };
+    window.addEventListener("focus", actualizar);
+    return () => window.removeEventListener("focus", actualizar);
+  }, [refreshWorkers]);
+
   const login = useCallback(async (nombre: string, pin: string) => {
     setLoginError("");
     try {
