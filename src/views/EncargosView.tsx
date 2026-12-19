@@ -72,12 +72,20 @@ function FiltroFechaEncargos({
   );
 }
 
+function coincideProducto(producto: string, busqueda: string) {
+  const q = busqueda.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  if (!q) return false;
+  return producto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().includes(q);
+}
+
 function EncargoChecklist({
   order,
   onToggle,
+  busqueda = "",
 }: {
   order: EncargoItem;
   onToggle?: (index: number) => void;
+  busqueda?: string;
 }) {
   const { t } = useLang();
   const filas = parseEncargoLineas(order.producto, order.cantidad, order.hechas)
@@ -86,36 +94,43 @@ function EncargoChecklist({
   if (!filas.length) return null;
   const hechas = filas.filter(({ linea }) => linea.hecha).length;
   const quedan = filas.length - hechas;
+  const buscando = busqueda.trim().length > 0;
   return (
     <div className="mt-2">
       <p className={`mb-1.5 text-xs font-extrabold ${quedan === 0 ? "text-emerald-700" : "text-slate-500"}`}>
         {quedan === 0 ? t("enc.allDone") : t("enc.progress", { done: hechas, total: filas.length, left: quedan })}
       </p>
       <ul className="overflow-hidden rounded-xl border border-slate-200">
-        {filas.map(({ linea, index }, i) => (
-          <li key={`${linea.producto}-${index}`}>
-            <button
-              type="button"
-              aria-pressed={linea.hecha}
-              onClick={() => onToggle?.(index)}
-              className={`flex w-full items-center gap-3 px-3 py-2.5 text-left ${i > 0 ? "border-t border-slate-100" : ""} ${linea.hecha ? "bg-emerald-50" : "bg-white"} ${onToggle ? "" : "cursor-default"}`}
-            >
-              <span
-                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 text-sm font-extrabold ${linea.hecha ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-300 text-transparent"}`}
+        {filas.map(({ linea, index }, i) => {
+          const coincide = buscando && coincideProducto(linea.producto, busqueda);
+          const fondo = coincide ? "bg-brand-light" : linea.hecha ? "bg-emerald-50" : "bg-white";
+          return (
+            <li key={`${linea.producto}-${index}`}>
+              <button
+                type="button"
+                aria-pressed={linea.hecha}
+                onClick={() => onToggle?.(index)}
+                className={`flex w-full items-center gap-3 px-3 py-2.5 text-left ${i > 0 ? "border-t border-slate-100" : ""} ${fondo} ${coincide ? "border-l-4 border-l-brand" : ""} ${onToggle ? "" : "cursor-default"}`}
               >
-                ✓
-              </span>
-              <span className={`min-w-0 flex-1 text-base font-extrabold leading-snug ${linea.hecha ? "text-slate-400 line-through" : ""}`}>
-                {linea.producto}
-              </span>
-              {etiquetaCantidad(linea) ? (
-                <span className={`shrink-0 text-sm font-bold ${linea.hecha ? "text-slate-400" : "text-slate-600"}`}>
-                  {etiquetaCantidad(linea)}
+                <span
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 text-sm font-extrabold ${linea.hecha ? "border-emerald-600 bg-emerald-600 text-white" : "border-slate-300 text-transparent"}`}
+                >
+                  ✓
                 </span>
-              ) : null}
-            </button>
-          </li>
-        ))}
+                <span
+                  className={`min-w-0 flex-1 text-base font-extrabold leading-snug ${coincide ? "text-brand" : linea.hecha ? "text-slate-400" : buscando ? "text-slate-500" : ""} ${linea.hecha ? "line-through" : ""}`}
+                >
+                  {linea.producto}
+                </span>
+                {etiquetaCantidad(linea) ? (
+                  <span className={`shrink-0 text-sm font-bold ${coincide ? "text-brand" : linea.hecha ? "text-slate-400" : "text-slate-600"}`}>
+                    {etiquetaCantidad(linea)}
+                  </span>
+                ) : null}
+              </button>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
@@ -446,7 +461,7 @@ export function EncargosView() {
                     <span className="rounded-lg bg-brand-light px-2 py-0.5 text-sm font-extrabold text-brand">{order.numero}</span>
                     <span className="text-sm font-bold">📅 {order.dia}{order.diaISO === todayISO() ? ` · ${t("enc.today")}` : ""}</span>
                   </div>
-                  {edit?.id === order.id ? null : <EncargoChecklist order={order} onToggle={(index) => marcarLinea(order, index)} />}
+                  {edit?.id === order.id ? null : <EncargoChecklist order={order} busqueda={busqueda} onToggle={(index) => marcarLinea(order, index)} />}
                   {order.cliente ? <p className="text-sm font-bold text-slate-700">{t("enc.client")}: {order.cliente}</p> : null}
                   {order.telefono ? (
                     <p className="text-sm font-bold text-slate-700">
@@ -512,7 +527,7 @@ export function EncargosView() {
                     <span className="rounded-lg bg-emerald-50 px-2 py-0.5 text-sm font-extrabold text-emerald-800">{order.numero}</span>
                     <span className="text-sm font-bold">📅 {order.dia}</span>
                   </div>
-                  <EncargoChecklist order={order} />
+                  <EncargoChecklist order={order} busqueda={busqueda} />
                   {order.cliente ? <p className="text-sm font-bold text-slate-700">{t("enc.client")}: {order.cliente}</p> : null}
                   {order.telefono ? (
                     <p className="text-sm font-bold text-slate-700">
@@ -553,7 +568,7 @@ export function EncargosView() {
                     <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-sm font-extrabold text-slate-700">{order.numero}</span>
                     <span className="text-sm font-bold">📅 {order.dia}</span>
                   </div>
-                  <EncargoChecklist order={order} />
+                  <EncargoChecklist order={order} busqueda={busqueda} />
                   {order.cliente ? <p className="text-sm font-bold text-slate-700">{t("enc.client")}: {order.cliente}</p> : null}
                   {order.telefono ? (
                     <p className="text-sm font-bold text-slate-700">
